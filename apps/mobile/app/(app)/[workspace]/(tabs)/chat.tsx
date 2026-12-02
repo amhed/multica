@@ -23,7 +23,17 @@
  * Side effects:
  *   - useChatSessionRealtime(activeSessionId) for per-record WS events
  *   - auto markRead when entering a session with has_unread
- *   - send burst lives in useChatSend
+ *   - ensureSession dedupe ref for concurrent first-message sends
+ *
+ * Optimistic send burst mirrors web's chat-window.tsx send sequence
+ * (packages/views/chat/components/chat-window.tsx ~262-345):
+ *   seed messages → seed pendingTask → flip activeSessionId → POST →
+ *   patch pendingTask with server task_id + created_at.
+ *
+ * During a reply on a queue-capable server, Send asks to add the message to
+ * that reply (`steer`) and the composer's Queue action keeps it for the next
+ * turn. The server decides whether steering applies; an accepted steer keeps
+ * the running head instead of seeding a new turn.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -34,12 +44,18 @@ import {
 } from "react-native";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Agent, ChatPendingTask } from "@multica/core/types";
+import type {
+  Agent,
+  ChatMessage,
+  ChatPendingTask,
+} from "@multica/core/types";
 import {
+  enqueuePendingChatTask,
   hideQueuedChatMessages,
   removePendingChatTask,
 } from "@multica/core/chat/pending";
-import { canAssignAgentToIssue } from "@multica/core/permissions";
+import { refetchChatSessionsAfterCommit } from "@multica/core/chat/session-list";
+import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { api } from "@/data/api";
 import { useAuthStore } from "@/data/auth-store";
 import { useWorkspaceStore } from "@/data/workspace-store";
@@ -53,6 +69,7 @@ import {
   taskMessagesOptions,
 } from "@/data/queries/chat";
 import {
+  useCreateChatSession,
   useDeleteChatSession,
   useMarkChatSessionRead,
 } from "@/data/mutations/chat";
@@ -62,9 +79,14 @@ import {
 } from "@/data/stores/chat-drafts-store";
 import { useChatSessionPickerStore } from "@/data/stores/chat-session-picker-store";
 import { useChatSessionRealtime } from "@/data/realtime/use-chat-session-realtime";
-import { invalidatePendingTask } from "@/data/realtime/chat-ws-updaters";
-import { useChatSend } from "@/lib/use-chat-send";
+import {
+  invalidatePendingTask,
+  reconcileAcceptedChatSend,
+} from "@/data/realtime/chat-ws-updaters";
 import { useWorkspaceAgentAvailability } from "@/lib/workspace-agent-availability";
+import { queuedChatMessages } from "@/lib/chat-queued-messages";
+import { chatSessionDisplayTitle } from "@/lib/chat-session-title";
+import { sendFailureMessage } from "@/lib/dispatch-reason";
 import { useT } from "@/lib/i18n";
 import { useAgentPresence } from "@/lib/use-agent-presence";
 import { Header } from "@/components/ui/header";
@@ -125,6 +147,7 @@ export default function ChatTab() {
     pendingChatTaskOptions(activeSessionId),
   );
   const visibleMessages = hideQueuedChatMessages(messages, pendingTask);
+  const queuedMessages = queuedChatMessages(pendingTask, messages);
   // Live execution trace for the in-flight task. `task:message` WS events
   // append rows to this same cache key via `appendTaskMessage`, so the
   // list/pill stay in sync without a polling fetch. `enabled` is gated by
@@ -200,6 +223,8 @@ export default function ChatTab() {
   const draftKey = activeSessionId ?? DRAFT_NEW_SESSION;
   const draft = useChatDraftsStore((s) => s.drafts[draftKey] ?? "");
   const setDraft = useChatDraftsStore((s) => s.setDraft);
+  const clearDraft = useChatDraftsStore((s) => s.clearDraft);
+  const promoteNewDraft = useChatDraftsStore((s) => s.promoteNewDraft);
 
   // ── Realtime ───────────────────────────────────────────────────────────
   useChatSessionRealtime(activeSessionId, () => {
@@ -225,14 +250,159 @@ export default function ChatTab() {
   }, [isFocused, activeSessionId, activeSession?.has_unread, markRead]);
 
   // ── Mutations ──────────────────────────────────────────────────────────
+  const createSession = useCreateChatSession();
   const deleteSession = useDeleteChatSession();
-  const { send: handleSend } = useChatSend({
-    activeSessionId,
-    currentAgent,
-    accessRevoked,
-    runtimeBound,
-    setActiveSessionId,
-  });
+
+  // ── Send burst ─────────────────────────────────────────────────────────
+  const sessionPromiseRef = useRef<Promise<string | null> | null>(null);
+
+  const ensureSession = useCallback(
+    async (): Promise<string | null> => {
+      if (activeSessionId) return activeSessionId;
+      if (!currentAgent) return null;
+      if (sessionPromiseRef.current) return sessionPromiseRef.current;
+
+      const promise = (async () => {
+        try {
+          // Untitled on purpose: the server derives the title from the first
+          // message it accepts, the same rule for every client and channel.
+          const session = await createSession.mutateAsync({
+            agent_id: currentAgent.id,
+          });
+          return session.id;
+        } finally {
+          sessionPromiseRef.current = null;
+        }
+      })();
+      sessionPromiseRef.current = promise;
+      return promise;
+    },
+    [activeSessionId, currentAgent, createSession],
+  );
+
+  const handleSend = useCallback(
+    async (
+      content: string,
+      attachmentIds: string[] = [],
+      options: { clearDraft?: boolean; queue?: boolean } = {},
+    ) => {
+      if (!currentAgent) return;
+      // Invoke permission was revoked while this session was open — the server
+      // would refuse before persisting anything. The composer is disabled in
+      // this state; this is the belt-and-braces guard.
+      if (accessRevoked) {
+        Alert.alert(
+          t("alerts.no_permission_title"),
+          t("alerts.no_permission_message"),
+        );
+        return;
+      }
+      if (!runtimeBound) {
+        Alert.alert(
+          t("alerts.runtime_title"),
+          t("alerts.runtime_message"),
+        );
+        return;
+      }
+
+      const isNewSession = !activeSessionId;
+      let sessionId: string | null;
+      try {
+        sessionId = await ensureSession();
+      } catch (err) {
+        // Session create runs the same invoke gate as a send, so a permission
+        // change refuses here too — and this is the only layer that sees the
+        // reason code (MUL-6380).
+        Alert.alert(t("alerts.not_sent"), sendFailureMessage(err, t));
+        throw err;
+      }
+      if (!sessionId) return;
+
+      const sentAt = new Date().toISOString();
+      const optimistic: ChatMessage = {
+        id: `optimistic-${Date.now()}`,
+        chat_session_id: sessionId,
+        role: "user",
+        content,
+        task_id: null,
+        created_at: sentAt,
+      };
+      const optimisticTaskId = `optimistic-${optimistic.id}`;
+      qc.setQueryData<ChatMessage[]>(chatKeys.messages(sessionId), (old) =>
+        old ? [...old, optimistic] : [optimistic],
+      );
+      qc.setQueryData<ChatPendingTask>(
+        chatKeys.pendingTask(sessionId),
+        (old) =>
+          enqueuePendingChatTask(
+            old,
+            {
+              task_id: optimisticTaskId,
+              status: "queued",
+              created_at: sentAt,
+              message_id: optimistic.id,
+              content,
+            },
+            Boolean(old?.task_id),
+          ),
+      );
+      if (isNewSession) {
+        promoteNewDraft(sessionId);
+        setActiveSessionId(sessionId);
+      }
+
+      try {
+        // One request per tap, never replayed: a send whose outcome is unknown
+        // fails visibly and keeps the draft, so a retry is the user's choice.
+        const result = await api.sendChatMessage(sessionId, content, {
+          attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
+          queue: options.queue,
+        });
+        // Replace the local bubble before reconciling pending state. When the
+        // server says this is a follow-up, its real message id lets the shared
+        // queue filter hide it immediately instead of waiting for the refetch.
+        reconcileAcceptedChatSend(qc, {
+          chat_session_id: sessionId,
+          optimistic_message_id: optimistic.id,
+          optimistic_task_id: optimisticTaskId,
+          content,
+          result,
+        });
+        // This send just committed the new session's server-derived title.
+        if (isNewSession) {
+          void refetchChatSessionsAfterCommit(qc, chatKeys.sessions(wsId));
+        }
+        if (options.clearDraft !== false) {
+          clearDraft(sessionId);
+        }
+      } catch (err) {
+        qc.setQueryData<ChatMessage[]>(chatKeys.messages(sessionId), (old) =>
+          old ? old.filter((m) => m.id !== optimistic.id) : old,
+        );
+        qc.setQueryData<ChatPendingTask>(
+          chatKeys.pendingTask(sessionId),
+          (old) => removePendingChatTask(old, optimisticTaskId),
+        );
+        // The composer restores the draft on a thrown rejection but says nothing
+        // about it, so a revoked-permission 403 used to read as a silent no-op
+        // (MUL-6380). Name the cause here: only this layer sees the error body.
+        Alert.alert(t("alerts.not_sent"), sendFailureMessage(err, t));
+        throw err;
+      }
+    },
+    [
+      wsId,
+      activeSessionId,
+      currentAgent,
+      accessRevoked,
+      runtimeBound,
+      ensureSession,
+      qc,
+      t,
+      promoteNewDraft,
+      clearDraft,
+    ],
+  );
 
   // ── Cancel in-flight ───────────────────────────────────────────────────
   const handleStop = useCallback(() => {
@@ -281,7 +451,7 @@ export default function ChatTab() {
     if (!activeSession) return;
     Alert.alert(
       t("alerts.delete_title"),
-      activeSession.title || t("sessions.new_chat"),
+      chatSessionDisplayTitle(activeSession.title, t),
       [
         { text: t("common:actions.cancel"), style: "cancel" },
         {
@@ -358,6 +528,7 @@ export default function ChatTab() {
           quickActionsDisabled={sending || disabled}
           pendingTask={pendingTask}
           liveTaskMessages={liveTaskMessages}
+          queuedMessages={queuedMessages}
           availability={presenceAvailability}
         />
         {runtimeBound ? (
@@ -375,6 +546,7 @@ export default function ChatTab() {
           onStop={handleStop}
           sending={sending}
           allowStop={pendingTask?.status !== "queued"}
+          allowSendWhileSending={pendingTask?.supports_queue === true}
           disabled={disabled}
           disabledReason={disabledReason}
         />

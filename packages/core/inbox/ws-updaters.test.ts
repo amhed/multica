@@ -5,6 +5,7 @@ import {
   cancelInboxLists,
   onInboxInvalidate,
   onInboxIssueDeleted,
+  onInboxIssuesDeleted,
   onInboxNew,
   onInboxIssueStatusChanged,
   onInboxIssueUpdated,
@@ -517,6 +518,27 @@ describe("inbox ancestor realtime updates", () => {
       }
     },
   );
+  it("patches only the ancestor's status, never the child's own issue fields", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(inboxKeys.list(wsId), [makeItem("child-notice", "child", {
+      issue_ancestors: ancestors, issue_status: "todo", issue_project_id: "child-project", issue_label_ids: [],
+    })]);
+    patchInboxIssueProjection(qc, wsId, "parent", { status: "done", project_id: "other", label_ids: ["l1"] });
+    expect(qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId))?.[0]).toMatchObject({
+      issue_status: "todo",
+      issue_project_id: "child-project",
+      issue_label_ids: [],
+      issue_ancestors: [{ id: "parent", status: "done" }, { id: "root", status: "todo" }],
+    });
+  });
+  it("trims a batch-deleted ancestor and re-reads the hierarchy", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(inboxKeys.list(wsId), [makeItem("child-notice", "child", { issue_ancestors: ancestors })]);
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    await onInboxIssuesDeleted(qc, wsId, ["parent"]);
+    expect(qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId))?.[0]).toMatchObject({ issue_id: "child", issue_ancestors: [] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: inboxKeys.all(wsId) });
+  });
   it("removes a deleted context ancestor while retaining the child", async () => {
     const qc = new QueryClient();
     qc.setQueryData(inboxKeys.list(wsId), [makeItem("child-notice", "child", { issue_ancestors: ancestors })]);
@@ -559,4 +581,110 @@ it("updates parent context in paginated archives and deep-link lookups", async (
   expect(qc.getQueryData<ArchivedInboxPage>(lookupKey)?.items[0]).toMatchObject({ issue_id: "child", issue_ancestors: [] });
   expect(qc.getQueryState(pagesKey)?.isInvalidated).toBe(true);
   qc.clear();
+});
+
+// The delete mutations call onInboxIssuesDeleted directly — their WS echo is a
+// backstop, not the plan — so it owes the same discipline as the update
+// writes: cancel before pruning, and re-read a list whose request the cancel
+// interrupted (MUL-7286).
+describe("onInboxIssuesDeleted", () => {
+  it("removes all inbox items referencing any deleted issue, from both lists", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData<InboxItem[]>(inboxKeys.list(wsId), [
+      makeItem("i1", "issue-a"),
+      makeItem("i2", "issue-a"),
+      makeItem("i3", "issue-b"),
+      makeItem("i4", null),
+    ]);
+    qc.setQueryData<InboxItem[]>(inboxKeys.archived(wsId), [
+      makeItem("a1", "issue-a", { archived: true }),
+      makeItem("a2", "issue-b", { archived: true }),
+    ]);
+
+    await onInboxIssuesDeleted(qc, wsId, ["issue-a", "issue-b"]);
+
+    expect(
+      qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId))?.map((i) => i.id),
+    ).toEqual(["i4"]);
+    expect(
+      qc.getQueryData<InboxItem[]>(inboxKeys.archived(wsId))?.map((i) => i.id),
+    ).toEqual([]);
+  });
+
+  it("is a no-op without ids", async () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+
+    await onInboxIssuesDeleted(qc, wsId, []);
+
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the unread summary, which the dropped rows can change", async () => {
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    qc.setQueryData<InboxItem[]>(inboxKeys.list(wsId), [
+      makeItem("i1", "issue-a", { read: false }),
+    ]);
+
+    await onInboxIssuesDeleted(qc, wsId, ["issue-a"]);
+
+    expect(spy).toHaveBeenCalledWith({ queryKey: inboxKeys.unreadSummary() });
+  });
+
+  it("re-reads a list whose request the prune interrupted", async () => {
+    // A pre-delete response landing after the prune would resurrect the
+    // deleted rows; the cancel drops it, and the interrupted list is owed a
+    // re-read whose response no longer contains them.
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    let releaseFirst!: (rows: InboxItem[]) => void;
+    const firstResponse = new Promise<InboxItem[]>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const server: InboxItem[] = [makeItem("n2", "issue-c", { read: false })];
+    const queryFn = vi
+      .fn<() => Promise<InboxItem[]>>()
+      .mockImplementationOnce(() => firstResponse)
+      .mockImplementation(async () => server);
+    const observer = new QueryObserver(qc, { queryKey: inboxKeys.list(wsId), queryFn });
+    const unsubscribe = observer.subscribe(() => {});
+
+    try {
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(qc.getQueryState(inboxKeys.list(wsId))?.fetchStatus).toBe("fetching");
+
+      await onInboxIssuesDeleted(qc, wsId, ["issue-a"]);
+      releaseFirst([makeItem("n1", "issue-a", { read: false })]);
+
+      await vi.waitFor(() =>
+        expect(qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId))?.map((i) => i.id)).toEqual(["n2"]),
+      );
+      expect(queryFn.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      releaseFirst([]);
+      unsubscribe();
+      qc.clear();
+    }
+  });
+
+  it("adds no list request when none was interrupted", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    const queryFn = vi.fn(async () => [makeItem("i1", "issue-a")]);
+    const options = { queryKey: inboxKeys.list(wsId), queryFn };
+    await qc.fetchQuery(options);
+    const observer = new QueryObserver(qc, options);
+    const unsubscribe = observer.subscribe(() => {});
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+
+    try {
+      await onInboxIssuesDeleted(qc, wsId, ["issue-a"]);
+
+      expect(qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId))?.map((i) => i.id)).toEqual([]);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(invalidate).not.toHaveBeenCalledWith({ queryKey: inboxKeys.all(wsId) });
+    } finally {
+      unsubscribe();
+      qc.clear();
+    }
+  });
 });

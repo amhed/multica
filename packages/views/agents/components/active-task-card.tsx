@@ -6,7 +6,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import { issueDetailOptions } from "@multica/core/issues";
-import { useWorkspacePaths } from "@multica/core/paths";
+import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { AgentTask } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import type { TraceStep } from "../../common/task-transcript/build-steps";
@@ -92,7 +92,7 @@ export function ActiveTaskCard({
         {task.issue_id &&
           (issue ? (
             <AppLink
-              href={p.issueDetail(task.issue_id)}
+              href={p.issueDetail(issueRouteRef({ id: task.issue_id, identifier: issue?.identifier }))}
               onClick={(e: React.MouseEvent) => e.stopPropagation()}
               className="truncate font-mono text-label text-muted-foreground hover:underline"
               title={issue.title}
@@ -170,7 +170,7 @@ export function ActiveTaskCard({
             <Button
               variant="secondary"
               size="sm"
-              render={<AppLink href={p.issueDetail(task.issue_id)} />}
+              render={<AppLink href={p.issueDetail(issueRouteRef({ id: task.issue_id, identifier: issue?.identifier }))} />}
               nativeButton={false}
             >
               {t(($) => $.active_board.open_issue)}

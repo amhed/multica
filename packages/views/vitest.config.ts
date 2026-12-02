@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import BalancedSequencer from "./test/balanced-sequencer";
 
 // Date assertions in this suite are written against UTC; without this they
 // drift by a day on machines west of Greenwich (billing-tab renders
@@ -13,5 +14,6 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./test/setup.ts"],
     include: ["**/*.test.{ts,tsx}"],
+    sequence: { sequencer: BalancedSequencer },
   },
 });

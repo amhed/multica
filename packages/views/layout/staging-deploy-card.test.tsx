@@ -25,6 +25,7 @@ vi.mock("../navigation", () => ({
 }));
 const workspaceSlug = { current: "acme" };
 vi.mock("@multica/core/paths", () => ({
+  issueRouteRef: (issue: { id: string; identifier?: string | null }) => issue.identifier || issue.id,
   useWorkspacePaths: () => ({ issueDetail: (id: string) => `/acme/issues/${id}` }),
   useWorkspaceSlug: () => workspaceSlug.current,
 }));

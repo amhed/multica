@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CircleCheck, CircleDashed, ExternalLink, Loader2, XCircle } from "@multica/ui/icons";
 import type { DeployEntry, DeployRun } from "@multica/core/api/schemas";
 import { deployOptions } from "@multica/core/deploy/queries";
-import { useWorkspacePaths, useWorkspaceSlug } from "@multica/core/paths";
+import { issueRouteRef, useWorkspacePaths, useWorkspaceSlug } from "@multica/core/paths";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "../navigation";
 import { useT, useTimeAgo } from "../i18n";
@@ -34,7 +34,7 @@ export function StagingDeployCard() {
         <DeployRow
           key={deploy.repo}
           deploy={deploy}
-          issueHref={deploy.issueIdentifier ? wsPaths.issueDetail(deploy.issueIdentifier) : null}
+          issueHref={deploy.issueIdentifier ? wsPaths.issueDetail(issueRouteRef({ id: deploy.issueIdentifier, identifier: deploy.issueIdentifier })) : null}
           when={(iso) => timeAgo(iso)}
           describe={(run) => describeRun(run, t)}
         />

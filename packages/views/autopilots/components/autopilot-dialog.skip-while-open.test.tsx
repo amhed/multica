@@ -145,7 +145,7 @@ describe("AutopilotDialog skip-while-open toggle", () => {
     expect(screen.queryByRole("switch", { name: TOGGLE })).not.toBeInTheDocument();
   });
 
-  it("keeps an enabled flag on save", async () => {
+  it("leaves an untouched flag out of the update so the server keeps it", async () => {
     const user = userEvent.setup();
     renderEditDialog("create_issue", true);
 
@@ -153,7 +153,18 @@ describe("AutopilotDialog skip-while-open toggle", () => {
     await user.click(saveButton());
 
     await waitFor(() => expect(mockUpdateAutopilot).toHaveBeenCalledTimes(1));
-    expect(mockUpdateAutopilot.mock.calls[0]?.[0]).toMatchObject({ pstack_skip_while_open: true });
+    expect(mockUpdateAutopilot.mock.calls[0]?.[0]).not.toHaveProperty("pstack_skip_while_open");
+  });
+
+  it("sends an enabled flag that is turned off", async () => {
+    const user = userEvent.setup();
+    renderEditDialog("create_issue", true);
+
+    await user.click(screen.getByRole("switch", { name: TOGGLE }));
+    await user.click(saveButton());
+
+    await waitFor(() => expect(mockUpdateAutopilot).toHaveBeenCalledTimes(1));
+    expect(mockUpdateAutopilot.mock.calls[0]?.[0]).toMatchObject({ pstack_skip_while_open: false });
   });
 
   it("sends the toggled value", async () => {

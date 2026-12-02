@@ -122,7 +122,7 @@ describe("ReapDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "Reap now" }));
 
-    expect(await screen.findByRole("button", { name: "Reaping…" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Reaping..." })).toBeTruthy();
 
     resolveApply(
       request({
@@ -223,7 +223,7 @@ describe("ReapDialog", () => {
     renderDialog();
 
     expect(await screen.findByText("Daemon did not respond")).toBeTruthy();
-    expect(screen.queryByText("Scanning host for leaked processes…")).toBeNull();
+    expect(screen.queryByText("Scanning host for leaked processes...")).toBeNull();
     expect(screen.getByRole("button", { name: "Cancel" })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });

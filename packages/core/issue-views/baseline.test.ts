@@ -114,5 +114,30 @@ describe("baselineFromQuery agent running", () => {
 
   it("counts as one condition in the view summary", () => {
     expect(issueViewFilterCount({ agentRunningFilter: true, statusFilters: ["todo"] })).toBe(2);
+    expect(issueViewFilterCount({ agentIdleFilter: true, statusFilters: ["todo"] })).toBe(2);
+    expect(baselineFromQuery({ agentIdleFilter: true }).agentIdle).toBe(true);
+    expect(baselineFromQuery({ agentIdleFilter: true, agentRunningFilter: true }).agentIdle).toBe(false);
+  });
+});
+
+describe("baselineFromQuery unread", () => {
+  it("fixes the filter only when the view saved it as true", () => {
+    expect(baselineFromQuery({ unreadFilter: true }).unread).toBe(true);
+    expect(baselineFromQuery({ unreadFilter: true }).raw.unreadFilter).toBe(true);
+    expect(baselineFromQuery({ unreadFilter: "yes" }).unread).toBe(false);
+    expect(baselineFromQuery({}).raw.unreadFilter).toBe(false);
+  });
+
+  it("counts as one condition in the view summary", () => {
+    expect(issueViewFilterCount({ unreadFilter: true, statusFilters: ["todo"] })).toBe(2);
+  });
+});
+
+describe("baselineFromQuery date filter", () => {
+  it("keeps a representable date and counts it as a condition", () => {
+    const query = { dateFilter: { field: "updated_at", preset: "last_7_days" } };
+    expect(baselineFromQuery(query).raw.dateFilter).toEqual({ field: "updated_at", preset: "last_7_days" });
+    expect(issueViewFilterCount(query)).toBe(1);
+    expect(baselineFromQuery({ dateFilter: { field: "title", preset: "today" } }).date).toBeNull();
   });
 });

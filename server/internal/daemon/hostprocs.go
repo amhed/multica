@@ -180,16 +180,6 @@ func setTop(g *protocol.DaemonHostProcs, top *procInfo) {
 	g.TopCmdAgeS = top.ageS
 }
 
-// pathWithin reports whether path is root or below it, by path segment.
-func pathWithin(path, root string) bool {
-	if root == "" {
-		return false
-	}
-	root = filepath.Clean(root)
-	path = filepath.Clean(path)
-	return path == root || strings.HasPrefix(path, root+string(filepath.Separator))
-}
-
 // readProcStat returns utime+stime and the start time from /proc/<pid>/stat.
 // The comm field can contain spaces and ")", so fields are counted from the
 // last ")".

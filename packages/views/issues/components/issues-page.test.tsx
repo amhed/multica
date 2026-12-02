@@ -45,6 +45,7 @@ vi.mock("@multica/core/paths", async () => {
 
 // Mock @multica/views/navigation (AppLink + useNavigation)
 vi.mock("../../navigation", () => ({
+  useWarmRoute: () => undefined,
   AppLink: ({ children, href, ...props }: any) => (
     <a href={href} {...props}>
       {children}
@@ -54,6 +55,10 @@ vi.mock("../../navigation", () => ({
   resolveClickIntent: () => "push",
   useIntentNavigate: () => () => {},
   NavigationProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+vi.mock("../../chat/use-start-chat-with-draft", () => ({
+  useStartChatWithDraft: () => null,
 }));
 
 // Mock workspace avatar
@@ -260,7 +265,6 @@ vi.mock("@multica/core/api", () => ({
   api: {
     getBaseUrl: () => "http://127.0.0.1:8080",
     listIssues: (...args: any[]) => mockListIssues(...args),
-    listGroupedIssues: (...args: any[]) => mockListGroupedIssues(...args),
     listIssueTableGroups: (request: any) => mockListIssueTableGroups(request),
     listIssueTableRows: (request: any) => mockListIssueTableRows(request),
     listIssueTableFacets: (request: any) => mockListIssueTableFacets(request),
@@ -272,7 +276,6 @@ vi.mock("@multica/core/api", () => ({
   },
   getApi: () => ({
     listIssues: (...args: any[]) => mockListIssues(...args),
-    listGroupedIssues: (...args: any[]) => mockListGroupedIssues(...args),
     listIssueTableGroups: (request: any) => mockListIssueTableGroups(request),
     listIssueTableRows: (request: any) => mockListIssueTableRows(request),
     listIssueTableFacets: (request: any) => mockListIssueTableFacets(request),

@@ -29,6 +29,7 @@ vi.mock("@multica/core/workspace/queries", () => ({
   memberListOptions: (wsId: string) => ({ queryKey: ["workspaces", wsId, "members"] }),
 }));
 vi.mock("@multica/core/paths", () => ({
+  issueRouteRef: (issue: { id: string; identifier?: string | null }) => issue.identifier || issue.id,
   useWorkspacePaths: () => ({ issueDetail: (id: string) => `/acme/issues/${id}` }),
 }));
 vi.mock("../../navigation", () => ({
@@ -183,7 +184,7 @@ describe("HealthCard", () => {
     renderCard();
     expect(screen.getByText("Saturated")).toBeTruthy();
     const link = screen.getByRole("link", { name: "PAI-322" });
-    expect(link.getAttribute("href")).toBe("/acme/issues/issue-322");
+    expect(link.getAttribute("href")).toBe("/acme/issues/PAI-322");
     expect(screen.getByText("Codex Senior Dev")).toBeTruthy();
     expect(screen.getByText("14.5 GB · 72% CPU")).toBeTruthy();
     expect(screen.getByText("tsgo --noEmit")).toBeTruthy();

@@ -50,7 +50,7 @@ type taskSummaryInput struct {
 // nothing at all to summarize.
 func buildTaskSummaryPrompt(in taskSummaryInput) (string, bool) {
 	title := strings.TrimSpace(in.Title)
-	desc := truncateRunes(strings.TrimSpace(in.Description), taskSummaryDescriptionRunes)
+	desc := truncateSummaryRunes(strings.TrimSpace(in.Description), taskSummaryDescriptionRunes)
 	trigger := strings.TrimSpace(in.TriggerSummary)
 	note := strings.TrimSpace(in.HandoffNote)
 	if title == "" && desc == "" && trigger == "" && note == "" {
@@ -101,10 +101,10 @@ func sanitizeTaskSummary(raw string) string {
 	s = strings.TrimSpace(s)
 	s = summaryPreamble.ReplaceAllString(s, "")
 	s = strings.Trim(s, `"'`)
-	return truncateRunes(strings.TrimSpace(s), taskSummaryMaxRunes)
+	return truncateSummaryRunes(strings.TrimSpace(s), taskSummaryMaxRunes)
 }
 
-func truncateRunes(s string, max int) string {
+func truncateSummaryRunes(s string, max int) string {
 	r := []rune(s)
 	if len(r) <= max {
 		return s

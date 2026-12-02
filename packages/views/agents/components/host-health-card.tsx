@@ -7,7 +7,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { hostHealthOptions } from "@multica/core/agents";
 import { useAuthStore } from "@multica/core/auth";
-import { useWorkspacePaths } from "@multica/core/paths";
+import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import type { HostHealth, HostProcs } from "@multica/core/types";
 import { useT } from "../../i18n";
@@ -87,7 +87,7 @@ function HostTasks({ host }: { host: HostHealth }) {
           <div className="flex min-w-0 items-center gap-2">
             {task.issue_id && task.issue_identifier && (
               <AppLink
-                href={p.issueDetail(task.issue_id)}
+                href={p.issueDetail(issueRouteRef({ id: task.issue_id, identifier: task.issue_identifier }))}
                 className="shrink-0 font-mono text-label text-muted-foreground hover:underline"
               >
                 {task.issue_identifier}

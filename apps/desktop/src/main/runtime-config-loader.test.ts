@@ -3,11 +3,12 @@ import { mkdtemp, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import { describe, expect, it, vi } from "vitest";
-import { loadRuntimeConfig } from "./runtime-config-loader";
 
 vi.mock("electron", () => ({
-  app: { getPath: vi.fn() },
+  app: { getPath: () => tmpdir() },
 }));
+
+import { loadRuntimeConfig } from "./runtime-config-loader";
 
 describe("loadRuntimeConfig", () => {
   it("uses dev env and ignores desktop.json during electron-vite dev", async () => {

@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@multica/core/api", () => ({
   api: { listChatSessions: h.listChatSessions, listAgents: h.listAgents },
 }));
-vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/chat", () => ({
   useChatStore: { getState: () => ({ floatingChatEnabled: false }) },
 }));
@@ -25,7 +24,9 @@ vi.mock("@multica/core/issues/stores", () => ({
 vi.mock("@multica/core/modals", () => ({
   useModalStore: { getState: () => ({ modal: null }) },
 }));
+vi.mock("@multica/core/permissions", () => ({ useIsGuest: () => false }));
 vi.mock("@multica/core/paths", () => ({
+  useCurrentWorkspace: () => ({ id: "ws-1" }),
   useWorkspacePaths: () => ({
     inbox: () => "/acme/inbox",
     chat: () => "/acme/chat",
@@ -46,7 +47,7 @@ vi.mock("@multica/ui/components/ui/sidebar", () => ({
   useSidebar: () => ({ toggleSidebar: vi.fn() }),
 }));
 vi.mock("../navigation", () => ({ useNavigation: () => h.navigation }));
-vi.mock("../search/search-store", () => ({
+vi.mock("@multica/core/command-bar", () => ({
   useSearchStore: { getState: () => ({ toggle: vi.fn() }) },
 }));
 
