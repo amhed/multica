@@ -1,3 +1,5 @@
+import type { CheckinQuietHours } from "./project";
+
 export type AutopilotStatus = "active" | "paused" | "archived";
 
 export type AutopilotExecutionMode = "create_issue" | "run_only";
@@ -23,6 +25,12 @@ export type AutopilotRunStatus =
 
 export type AutopilotRunSource = "schedule" | "manual" | "webhook" | "api";
 
+/** One enabled schedule of a listed autopilot. */
+export interface AutopilotSchedule {
+  cron_expression: string;
+  timezone: string;
+}
+
 export interface Autopilot {
   id: string;
   workspace_id: string;
@@ -36,6 +44,7 @@ export interface Autopilot {
   // pauses and older servers.
   pause_reason?: string | null;
   execution_mode: AutopilotExecutionMode;
+  quiet_hours?: CheckinQuietHours | null;
   issue_title_template: string | null;
   // Fork-only; absent on servers without it (treat as false).
   pstack_skip_while_open?: boolean;
@@ -51,6 +60,8 @@ export interface Autopilot {
   trigger_kinds?: string[];
   next_run_at?: string | null;
   last_run_status?: string | null;
+  /** Soonest next run first. A paused autopilot keeps its schedules. */
+  schedules?: AutopilotSchedule[];
   // List endpoint returns []; only the detail endpoint populates this.
   // Treat undefined as empty on older servers.
   subscribers?: AutopilotSubscriber[];
@@ -179,6 +190,7 @@ export interface CreateAutopilotRequest {
   assignee_type?: AutopilotAssigneeType;
   assignee_id: string;
   execution_mode: AutopilotExecutionMode;
+  quiet_hours?: CheckinQuietHours | null;
   issue_title_template?: string;
   pstack_skip_while_open?: boolean;
   subscribers?: AutopilotSubscriberInput[];
@@ -194,6 +206,7 @@ export interface UpdateAutopilotRequest {
   assignee_id?: string;
   status?: AutopilotStatus;
   execution_mode?: AutopilotExecutionMode;
+  quiet_hours?: CheckinQuietHours | null;
   issue_title_template?: string | null;
   pstack_skip_while_open?: boolean;
   // When present, fully replaces the autopilot's subscriber template;
@@ -246,8 +259,7 @@ export interface ListAutopilotRunsResponse {
 }
 
 // Webhook delivery enum is server-canonical. The frontend MUST `default`
-// any switch on it to a generic fallback — see API Response Compatibility
-// rules in CLAUDE.md. PR1 collapsed `skipped` into `dispatched` (the run
+// any switch on it to a generic fallback. `skipped` was collapsed into `dispatched` (the run
 // itself carries the skip state); a future server may add new values.
 export type WebhookDeliveryStatus =
   | "queued"

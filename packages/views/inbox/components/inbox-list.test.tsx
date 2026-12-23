@@ -90,12 +90,10 @@ const items = [item("a"), item("b"), item("c")];
 function renderList(selectedKey: string, onSelect = vi.fn()) {
   const utils = render(
     <InboxList
-      rows={buildInboxHierarchy(items)}
-      onToggleGroup={vi.fn()}
+      items={items}
       view="inbox"
       selectedKey={selectedKey}
       onSelect={onSelect}
-      onSelectIssue={vi.fn()}
       onAction={vi.fn()}
     />,
   );
@@ -215,9 +213,14 @@ it("collapses with a real disclosure button and skips context during arrow navig
   const onSelectIssue = vi.fn();
   function Harness() {
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-    return <InboxList rows={buildInboxHierarchy([child, other], collapsed)} view="inbox" selectedKey=""
-      onSelect={onSelect} onSelectIssue={onSelectIssue} onAction={vi.fn()}
-      onToggleGroup={row => setCollapsed(row.collapsed ? new Set() : new Set([row.key]))} />;
+    const rows = buildInboxHierarchy([child, other], collapsed);
+    return <InboxList items={rows.flatMap(row => row.item ? [row.item] : [])} view="inbox" selectedKey=""
+      onSelect={onSelect} onAction={vi.fn()}
+      hierarchy={{
+        rows,
+        onSelectIssue,
+        onToggleGroup: row => setCollapsed(row.collapsed ? new Set() : new Set([row.key])),
+      }} />;
   }
   render(<Harness />);
   const disclosure = screen.getByRole("button", { name: "Collapse {{title}}" });
@@ -242,7 +245,7 @@ it("collapses with a real disclosure button and skips context during arrow navig
 describe("InboxList archive pagination", () => {
   it("loads at the end, suppresses automatic retries, and provides a retry button", () => {
     const onLoadMore = vi.fn();
-    const props = { rows: buildInboxHierarchy(items), onToggleGroup: vi.fn(), view: "archived" as const, selectedKey: "", onSelect: vi.fn(), onSelectIssue: vi.fn(), onAction: vi.fn(), onLoadMore };
+    const props = { items, view: "archived" as const, selectedKey: "", onSelect: vi.fn(), onAction: vi.fn(), onLoadMore };
     const { rerender } = render(<InboxList {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Reach list end" }));
     expect(onLoadMore).toHaveBeenCalledOnce();
@@ -257,7 +260,7 @@ describe("InboxList archive pagination", () => {
 
   it("loads the next page when restored rows drain the loaded window", () => {
     const onLoadMore = vi.fn();
-    render(<InboxList rows={[]} onToggleGroup={vi.fn()} view="archived" selectedKey="" onSelect={vi.fn()} onSelectIssue={vi.fn()} onAction={vi.fn()} onLoadMore={onLoadMore} />);
+    render(<InboxList items={[]} view="archived" selectedKey="" onSelect={vi.fn()} onAction={vi.fn()} onLoadMore={onLoadMore} />);
     expect(onLoadMore).toHaveBeenCalledOnce();
     expect(screen.queryByText("No archived notifications")).toBeNull();
   });

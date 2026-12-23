@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./draft";
+export * from "./slash-skills";
 export * from "./stored-draft";
 export * from "./manual-draft-store";
 export * from "./builder-protocol";
@@ -8,8 +9,6 @@ export * from "./failure-reason";
 export * from "./effective-access";
 export * from "./queries";
 export * from "./use-agent-presence";
-export * from "./use-update-agent-allowlist";
-export * from "./use-cancel-task";
 export * from "./use-agent-activity";
 export * from "./use-workspace-presence-prefetch";
 export * from "./constants";
@@ -22,3 +21,4 @@ export * from "./runtime-binding";
 export * from "./host-reap";
 
 export * from "./qoder-runtime-config";
+export * from "./use-cancel-task";

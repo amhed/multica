@@ -11,6 +11,7 @@ import { NO_PROJECT_SIDEBAR_SOURCE, projectSidebarSource, sidebarProjects } from
 import { useSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-prefs";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
 import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
+import { useShowsProjectActivity } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { resolveClickIntent, useHeldUntilArrival, useNavigation } from "../../navigation";
@@ -72,7 +73,14 @@ export function KeptRowsRelease() {
   // not hold or ghost rows in the live Inbox list.
   const onInbox = pathname === p.inbox();
   const pageKey = onInbox ? searchParams.get("issue") : null;
-  const inboxKey = onInbox && inboxTabFromParam(searchParams.get("view")) === "inbox" ? pageKey : null;
+  const inboxTab = onInbox ? inboxTabFromParam(searchParams.get("view")) : null;
+  const inboxKey = inboxTab === "inbox" ? pageKey : null;
+  const archivedKey = inboxTab === "archived" ? pageKey : null;
+  useLayoutEffect(() => {
+    useInboxSelectionStore.getState().releaseRestoringRow(wsId, archivedKey);
+  }, [wsId, archivedKey]);
+  // Leaving the workspace shell altogether is a move away too.
+  useLayoutEffect(() => () => useInboxSelectionStore.getState().releaseRestoringRow("", null), []);
   const wasOnInbox = useRef(false);
   useLayoutEffect(() => {
     if (wsId && !onInbox) useInboxSelectionStore.getState().clearSectionTabSync(wsId);
@@ -180,6 +188,7 @@ export function WorkPanel() {
   // Opening an issue never opens its project: the tree changes only when the
   // user toggles a row or asks to show the issue there.
   const projectsCollapsed = useSidebarTreeStore((s) => s.projectsCollapsed);
+  useShowsProjectActivity(wsId, projectSettings.ordering === "updated" && !projectsCollapsed);
   const issueProjectId = currentIssue?.project_id ?? null;
   const showNoProject = !projectsCollapsed && projectSettings.showNoProject;
   // The Projects row the open issue belongs under: its project's, or "No project".

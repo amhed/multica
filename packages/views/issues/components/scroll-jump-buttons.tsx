@@ -55,7 +55,7 @@ export function ScrollJumpButtons({
           size="icon-sm"
           aria-label={t(($) => $.detail.scroll_to_top)}
           title={t(($) => $.detail.scroll_to_top)}
-          className="shadow-md"
+          className="shadow-floating"
           onClick={() => container?.scrollTo({ top: 0, behavior: "smooth" })}
         >
           <ArrowUp />
@@ -68,7 +68,7 @@ export function ScrollJumpButtons({
           size="icon-sm"
           aria-label={t(($) => $.detail.scroll_to_bottom)}
           title={t(($) => $.detail.scroll_to_bottom)}
-          className="shadow-md"
+          className="shadow-floating"
           onClick={() =>
             container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" })
           }

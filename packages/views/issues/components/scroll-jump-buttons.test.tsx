@@ -37,8 +37,8 @@ function layout(el: HTMLElement, scrollTop: number) {
   fireEvent.scroll(el);
 }
 
-const upButton = () => screen.queryByRole("button", { name: "Scroll to top" });
-const downButton = () => screen.queryByRole("button", { name: "Scroll to bottom" });
+const upButton = () => screen.queryByRole("button", { name: "Back to top" });
+const downButton = () => screen.queryByRole("button", { name: "Jump to bottom" });
 
 describe("ScrollJumpButtons", () => {
   it("shows only the buttons for edges that are far away", () => {

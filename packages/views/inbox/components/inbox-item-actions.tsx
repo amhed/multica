@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, BellOff, Check, CircleDot, ExternalLink, Trash2 } from "@multica/ui/icons";
+import { Archive, ArchiveRestore, BellOff, Check, CheckCircle2, CircleDot, ExternalLink, Trash2 } from "@multica/ui/icons";
 import { paths, useWorkspaceSlug } from "@multica/core/paths";
 import type { InboxItem } from "@multica/core/types";
 import type { RowActionItem } from "../../common/row-actions-menu";
@@ -19,6 +19,12 @@ export interface InboxRowActions {
    */
   onAction: (id: string) => void;
   onDelete: (id: string) => void;
+  /**
+   * Mark as done & archive, offered in the main list on non-terminal issue rows
+   * when the viewer can edit issues.
+   */
+  onMarkDone?: (id: string) => void;
+  canMarkDone?: (item: InboxItem) => boolean;
   /**
    * Unsubscribe & archive, offered in the main list on rows `canUnsubscribe`
    * accepts (issues that are not the viewer's own).
@@ -41,6 +47,7 @@ export function useInboxItemActions(
   item: InboxItem,
   view: InboxView,
   actions: InboxRowActions | null,
+  options?: { settled?: boolean },
 ): RowActionItem[][] {
   const { t } = useT("inbox");
   // Null-safe slug (not useWorkspacePaths, which throws): keeps the menus
@@ -71,6 +78,13 @@ export function useInboxItemActions(
     ]);
   }
 
+  // A settled row is kept in place only while its open issue stays selected
+  // after leaving the live Inbox. Preserve issue navigation ("Open in new tab")
+  // while hiding non-applicable live notification actions.
+  if (options?.settled) {
+    return groups;
+  }
+
   // The read toggle is main-view only. Archived rows deliberately render as
   // read (archiving preserves `read` so a restore can bring the real state
   // back) and the unread count excludes archived items — so a toggle here
@@ -94,6 +108,16 @@ export function useInboxItemActions(
   }
 
   groups.push([
+    ...(!isArchivedView && actions.onMarkDone && actions.canMarkDone?.(item)
+      ? [
+          {
+            key: "mark-done-archive",
+            label: t(($) => $.context_menu.mark_done_archive),
+            icon: <CheckCircle2 className="h-4 w-4 text-success" />,
+            onSelect: () => actions.onMarkDone?.(item.id),
+          },
+        ]
+      : []),
     {
       key: "archive-toggle",
       label: isArchivedView
